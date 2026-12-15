@@ -59,14 +59,22 @@ internal static class ImageStore
         return false;
     }
 
+    private static long CachedBytesOf(BitmapSource image) => (long)image.PixelWidth * image.PixelHeight * 4;
+
     private static void AddToCache(string name, BitmapSource image)
     {
+        // An image that alone exceeds the budget is never cached, so the cache stays bounded.
+        if (CachedBytesOf(image) > CacheByteLimit)
+        {
+            Cache.Remove(name);
+            return;
+        }
         Cache[name] = (image, ++_cacheStamp);
-        long total = Cache.Values.Sum(e => (long)e.Image.PixelWidth * e.Image.PixelHeight * 4);
-        while (total > CacheByteLimit && Cache.Count > 1)
+        long total = Cache.Values.Sum(e => CachedBytesOf(e.Image));
+        while (total > CacheByteLimit)
         {
             var oldest = Cache.Where(p => p.Key != name).MinBy(p => p.Value.Stamp);
-            total -= (long)oldest.Value.Image.PixelWidth * oldest.Value.Image.PixelHeight * 4;
+            total -= CachedBytesOf(oldest.Value.Image);
             Cache.Remove(oldest.Key);
         }
     }
