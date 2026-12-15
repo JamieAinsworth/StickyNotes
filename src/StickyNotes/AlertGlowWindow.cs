@@ -50,14 +50,18 @@ internal sealed class AlertGlowWindow : Window
         var root = new Grid { IsHitTestVisible = false };
         root.Children.Add(toneGlow);
         root.Children.Add(whiteGlow);
+        // Render the blurred shadows once; the pulse then only fades the cached bitmap instead of re-blurring.
+        root.CacheMode = new BitmapCache();
         Content = root;
 
-        root.BeginAnimation(OpacityProperty, new DoubleAnimation(0.45, 1.0, TimeSpan.FromMilliseconds(750))
+        var pulse = new DoubleAnimation(0.45, 1.0, TimeSpan.FromMilliseconds(750))
         {
             AutoReverse = true,
             RepeatBehavior = RepeatBehavior.Forever,
             EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut },
-        });
+        };
+        Timeline.SetDesiredFrameRate(pulse, 30);
+        root.BeginAnimation(OpacityProperty, pulse);
     }
 
     protected override void OnSourceInitialized(EventArgs e)

@@ -32,6 +32,9 @@ public partial class NoteWindow : Window
     private readonly CancellationTokenSource _imagePasteCancellation = new();
     private IntPtr _hwnd;
     private bool _formatUpdateQueued;
+    private bool _contentDirty = true;
+    // The toolbar's buttons never change size, so measure it once rather than on every move or resize step.
+    private (Size Horizontal, Size Vertical)? _toolbarSizes;
     private double _uncollapsedHeight = NoteData.DefaultSize;
     private bool _isHoverExpanded;
     private bool _isHoverAnimating;
@@ -188,8 +191,8 @@ public partial class NoteWindow : Window
         }
         if (!NativeMethods.GetWindowRect(_hwnd, out var rect)) return;
 
-        var horizontal = MeasureFormattingToolbar(Orientation.Horizontal);
-        var vertical = MeasureFormattingToolbar(Orientation.Vertical);
+        _toolbarSizes ??= (MeasureFormattingToolbar(Orientation.Horizontal), MeasureFormattingToolbar(Orientation.Vertical));
+        var (horizontal, vertical) = _toolbarSizes.Value;
         double horizontalScale = Math.Min(1, ActualWidth / horizontal.Width);
         double verticalScale = Math.Min(1, ActualHeight / vertical.Height);
         var dpi = VisualTreeHelper.GetDpi(this);
@@ -351,6 +354,10 @@ public partial class NoteWindow : Window
         if (!double.IsNaN(Width)) Data.Width = Width;
         Data.Height = _uncollapsedHeight >= 120 ? _uncollapsedHeight : NoteData.DefaultSize;
 
+        // Serialising the document is the costly part of a save; a move or resize leaves it unchanged.
+        if (!_contentDirty) return Data;
+        _contentDirty = false;
+
         var range = new TextRange(Editor.Document.ContentStart, Editor.Document.ContentEnd);
         Data.PlainText = range.Text.TrimEnd('\r', '\n');
         try
@@ -361,6 +368,7 @@ public partial class NoteWindow : Window
         }
         catch
         {
+            _contentDirty = true;
             Data.Content = string.Empty;
         }
         return Data;
@@ -788,6 +796,7 @@ public partial class NoteWindow : Window
 
     private void Editor_TextChanged(object sender, TextChangedEventArgs e)
     {
+        _contentDirty = true;
         UpdateHeaderTitle();
         _manager.RequestSave();
         if (_imageOverlay is { IsResizing: false }) HideImageOverlay();
