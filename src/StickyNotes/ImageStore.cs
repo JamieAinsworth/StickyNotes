@@ -59,7 +59,9 @@ internal static class ImageStore
         return false;
     }
 
-    private static long CachedBytesOf(BitmapSource image) => (long)image.PixelWidth * image.PixelHeight * 4;
+    // Decoded pixels plus the encoded buffer a BitmapImage keeps referenced through StreamSource.
+    private static long CachedBytesOf(BitmapSource image) =>
+        (long)image.PixelWidth * image.PixelHeight * 4 + (((image as BitmapImage)?.StreamSource as MemoryStream)?.Length ?? 0);
 
     private static void AddToCache(string name, BitmapSource image)
     {
