@@ -21,6 +21,42 @@ public class NoteManagerTests
     }
 
     [Fact]
+    public void Moving_a_note_keeps_its_content_and_editing_it_updates_the_content()
+    {
+        UiThread.Run(() =>
+        {
+            using var scope = new ManagerScope();
+            var note = scope.CreateNote("first");
+            UiThread.Pump();
+            var content = note.CaptureData().Content;
+            Assert.Contains("first", content);
+
+            note.Left += 40;
+            UiThread.Pump();
+            var moved = note.CaptureData();
+            Assert.Same(content, moved.Content);
+            Assert.InRange(moved.Left, note.Left - 1, note.Left + 1);
+
+            ManagerScope.SetText(note, "second");
+            UiThread.Pump();
+            Assert.Contains("second", note.CaptureData().Content);
+        });
+    }
+
+    [Fact]
+    public void An_undone_delete_still_has_its_content_after_the_window_is_gone()
+    {
+        UiThread.Run(() =>
+        {
+            using var scope = new ManagerScope();
+            var note = scope.CreateNote("keep me");
+            scope.Manager.DeleteNote(note);
+            UiThread.Pump();
+            Assert.Contains("keep me", scope.Manager.RecentlyDeleted()[0].Data.Content);
+        });
+    }
+
+    [Fact]
     public void Undo_restores_text_position_colour_and_reminders()
     {
         UiThread.Run(() =>

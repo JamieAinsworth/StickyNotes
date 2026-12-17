@@ -48,8 +48,17 @@ public static class NoteStore
     {
         Directory.CreateDirectory(Folder);
         var json = JsonSerializer.Serialize(notes.ToList(), JsonOptions);
+        // Moving a note changes little; don't rewrite (and re-sync) a file whose content is identical.
+        if (string.Equals(json, _lastSaved?.Json, StringComparison.Ordinal) && _lastSaved?.Path == FilePath
+            && File.Exists(FilePath) && File.GetLastWriteTimeUtc(FilePath) == _lastSaved?.Written) return;
         var tmp = FilePath + ".tmp";
         File.WriteAllText(tmp, json);
         File.Move(tmp, FilePath, overwrite: true);
+        _lastSaved = new SavedState(json, FilePath, File.GetLastWriteTimeUtc(FilePath));
     }
+
+    // The timestamp check means a file changed or deleted by anyone else is still rewritten.
+    private sealed record SavedState(string Json, string Path, DateTime Written);
+
+    private static SavedState? _lastSaved;
 }

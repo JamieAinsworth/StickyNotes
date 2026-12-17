@@ -41,7 +41,45 @@ internal static class ImageStore
         [".bmp"] = ".bmp",
     };
 
-    private static readonly Dictionary<string, BitmapSource> Cache = new();
+    private static readonly Dictionary<string, (BitmapSource Image, long Stamp)> Cache = new();
+    private static long _cacheStamp;
+
+    /// <summary>Decoded display images kept for reuse; the least recently used are dropped beyond this.</summary>
+    internal const long CacheByteLimit = 128L * 1024 * 1024;
+
+    private static bool TryGetCached(string name, out BitmapSource image)
+    {
+        if (Cache.TryGetValue(name, out var entry))
+        {
+            Cache[name] = (entry.Image, ++_cacheStamp);
+            image = entry.Image;
+            return true;
+        }
+        image = null!;
+        return false;
+    }
+
+    // Decoded pixels plus the encoded buffer a BitmapImage keeps referenced through StreamSource.
+    private static long CachedBytesOf(BitmapSource image) =>
+        (long)image.PixelWidth * image.PixelHeight * 4 + (((image as BitmapImage)?.StreamSource as MemoryStream)?.Length ?? 0);
+
+    private static void AddToCache(string name, BitmapSource image)
+    {
+        // An image that alone exceeds the budget is never cached, so the cache stays bounded.
+        if (CachedBytesOf(image) > CacheByteLimit)
+        {
+            Cache.Remove(name);
+            return;
+        }
+        Cache[name] = (image, ++_cacheStamp);
+        long total = Cache.Values.Sum(e => CachedBytesOf(e.Image));
+        while (total > CacheByteLimit)
+        {
+            var oldest = Cache.Where(p => p.Key != name).MinBy(p => p.Value.Stamp);
+            total -= CachedBytesOf(oldest.Value.Image);
+            Cache.Remove(oldest.Key);
+        }
+    }
     private static readonly HttpClient Http = new();
     private const int MaxGifBytes = 20 * 1024 * 1024;
 
@@ -127,14 +165,14 @@ internal static class ImageStore
     public static BitmapSource? Load(string name)
     {
         if (!IsOwnFileName(name)) return null;
-        if (Cache.TryGetValue(name, out var cached)) return cached;
+        if (TryGetCached(name, out var cached)) return cached;
 
         var path = Path.Combine(Folder, name);
         try
         {
             var bytes = File.ReadAllBytes(path);
             var image = DecodeDisplayImage(bytes);
-            Cache[name] = image;
+            AddToCache(name, image);
             return image;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException
@@ -148,7 +186,7 @@ internal static class ImageStore
     {
         if (!IsOwnFileName(name)) return null;
         var path = Path.Combine(Folder, name);
-        Cache.TryGetValue(name, out var cached);
+        TryGetCached(name, out var cached);
         try
         {
             var result = await Task.Run(() =>
@@ -167,7 +205,7 @@ internal static class ImageStore
                 cancellationToken.ThrowIfCancellationRequested();
                 return new GifData(preview, bytes, frameBytes);
             }, cancellationToken);
-            Cache[name] = result.Preview;
+            AddToCache(name, result.Preview);
             return result;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException

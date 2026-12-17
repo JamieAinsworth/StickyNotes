@@ -89,12 +89,20 @@ public sealed class NoteManager
         var now = DateTime.Now;
         bool changed = false;
 
-        foreach (var window in _windows.ToList())
+        // Firing an alert can reorder windows, so iterate a copy; but only pay for one when a reminder is due.
+        List<NoteWindow>? snapshot = null;
+        foreach (var window in _windows)
         {
-            var note = window.Data;
-            if (note.Reminders == null || note.Reminders.Count == 0) continue;
+            var reminders = window.Data.Reminders;
+            if (reminders == null || reminders.Count == 0) continue;
+            if (!reminders.Any(r => r.IsDue(now))) continue;
+            (snapshot ??= new()).Add(window);
+        }
+        if (snapshot == null) return;
 
-            foreach (var reminder in note.Reminders)
+        foreach (var window in snapshot)
+        {
+            foreach (var reminder in window.Data.Reminders)
             {
                 if (!reminder.IsDue(now)) continue;
 
